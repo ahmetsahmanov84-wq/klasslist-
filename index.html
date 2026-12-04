@@ -260,6 +260,10 @@ body.busy{pointer-events:none}
 .delta{font-size:14px;font-weight:600}
 .delta.up{color:var(--ok)}
 .delta.down{color:var(--bad)}
+.care b{display:block;margin-bottom:4px}
+.care p{margin:0 0 12px}
+.chk{padding-left:18px;margin:8px 0 12px}
+.chk li{margin-bottom:4px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -282,12 +286,30 @@ function getTheme(){try{return localStorage.getItem(TKEY)||'auto'}catch(e){retur
 function applyTheme(t){if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme}
 applyTheme(getTheme());
 const LESSONS=12;
-let storeOk=true;
 let db=load();
 function blank(){return {groups:[],students:[],lessons:[],cur:''}}
-function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&d.groups)return d}}catch(e){storeOk=false}return blank()}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storeOk=false}}
+/* Хранение: две копии на телефоне — localStorage (быстро) и IndexedDB (больше места,
+   держит историю за годы). При запуске берётся более свежая из двух.
+   savedAt — время последнего сохранения, bk — дата последней резервной копии. */
+let lsOk=true,idbOk=true;
+function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&d.groups)return d}}catch(e){lsOk=false}return blank()}
+const IDB={db:null,open(){if(this.p)return this.p;this.p=new Promise((res,rej)=>{if(!window.indexedDB)return rej(0);const r=indexedDB.open('klasslist',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return this.p},
+  get(){return this.open().then(d=>new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(KEY);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}))},
+  put(v){return this.open().then(d=>new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,KEY);t.oncomplete=res;t.onerror=()=>rej(t.error)}))}};
+let idbT=0;
+function flushIdb(){clearTimeout(idbT);idbT=0;IDB.put(JSON.stringify(db)).then(()=>{idbOk=true},()=>{idbOk=false})}
+function save(){db.savedAt=Date.now();const j=JSON.stringify(db);try{localStorage.setItem(KEY,j);lsOk=true}catch(e){lsOk=false}clearTimeout(idbT);idbT=setTimeout(flushIdb,400)}
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&idbT)flushIdb()});
+addEventListener('pagehide',()=>{if(idbT)flushIdb()});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+function syncIdb(){
+  IDB.get().then(r=>{
+    let d=null;try{d=r?JSON.parse(r):null}catch(e){}
+    if(d&&d.groups&&((d.savedAt||0)>(db.savedAt||0)||(!db.groups.length&&!db.students.length&&(d.groups.length||d.students.length)))){
+      db=d;try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}render(false);
+    }else if(db.groups.length||db.students.length)flushIdb();
+  },()=>{idbOk=false});
+}
 
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -353,6 +375,32 @@ function setPlan(st,ch){
   if(ch.cpPrev!=null)st.cpPrev=ch.cpPrev;
   if(st.cp>qOf(st)){st.cp=qOf(st);if(s.cur)s.cur.p.cp=st.cp}
   commit();
+}
+
+const daysSince=s=>s?Math.round((parse(today())-parse(s))/864e5):null;
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isHome=()=>navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+const HKEY='klasslist-hide-install';
+const installHidden=()=>{try{return localStorage.getItem(HKEY)==='1'}catch(e){return false}};
+/* Резервная копия файлом: на iPhone открывается «Поделиться» (Файлы, Telegram, почта) */
+function backupFile(msgEl){
+  const name='klasslist-'+today()+'.json';
+  const data=JSON.stringify(Object.assign({},db,{bk:today()}));
+  const ok=()=>{db.bk=today();commit();const m=document.getElementById('bkMsg');if(m)m.textContent='Копия сохранена '+fmtD(today())+'.'};
+  let file=null;try{file=new File([data],name,{type:'application/json'})}catch(e){}
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:'КлассЛист: резервная копия'}).then(ok,e=>{if(!e||e.name!=='AbortError')download()});return;
+  }
+  download();
+  function download(){const u=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);ok()}
+}
+function careCards(){
+  let h='';
+  if(!db.students.length)return h;
+  const n=daysSince(db.bk);
+  if(n==null||n>=30)h+=`<div class="card care"><b>Сохраните резервную копию</b><p class="muted">${n==null?'Копия ещё не сохранялась.':'Последняя копия: '+fmtD(db.bk)+'.'} Файл с копией хранит всю историю, даже если телефон потеряется или браузер очистит данные. Отправьте его в Файлы (iCloud) или себе в мессенджер.</p><button class="btn pri" data-act="backup">Сохранить копию</button></div>`;
+  if(isIOS&&!isHome()&&!installHidden())h+=`<div class="card care"><b>Добавьте приложение на экран «Домой»</b><p class="muted">Нажмите «Поделиться» в Safari, затем «На экран "Домой"». Так Safari не сотрёт данные, даже если долго не открывать приложение.</p><button class="btn" data-act="hideInstall">Понятно</button></div>`;
+  return h;
 }
 
 /* ---------- навигация ---------- */
@@ -447,6 +495,7 @@ function vToday(){
   h+=hero(d,items);
   const need=db.students.filter(s=>stat(s.id).need).length;
   if(need)h+=`<button class="alert" data-act="tab" data-t="pay"><span class="grow">Нужна оплата: ${need} ${pl(need,'ученик','ученика','учеников')}</span><span class="chev">${IC.r}</span></button>`;
+  h+=careCards();
   if(items.length)h+=`<h2>Все уроки дня</h2>`;
   if(!items.length)h+=`<div class="card muted">На этот день уроков по расписанию нет.</div>`;
   items.forEach(it=>{
@@ -609,7 +658,7 @@ const MONS=['Я','Ф','М','А','М','И','И','А','С','О','Н','Д'];
 function payStats(){
   const now=new Date(),cy=now.getFullYear();
   const pays=[];db.students.forEach(st=>(st.pays||[]).forEach(p=>{if(p.date)pays.push({st,p})}));
-  const minY=Math.min(cy,...pays.map(x=>+x.p.date.slice(0,4)).filter(Boolean));
+  const minY=Math.min(cy-4,...pays.map(x=>+x.p.date.slice(0,4)).filter(Boolean));
   const y=ui.payY||cy;const m=ui.payM!=null?ui.payM:(y===cy?now.getMonth():11);
   const sums=Array(12).fill(0),cnt=Array(12).fill(0);
   pays.forEach(x=>{if(+x.p.date.slice(0,4)===y){const i=+x.p.date.slice(5,7)-1;sums[i]+=Number(x.p.amount||0);cnt[i]++}});
@@ -644,15 +693,25 @@ function vMore(){
   h+=`<h2>Оформление</h2><div class="card"><div class="seg3" role="group" aria-label="Тема">${[['auto','Авто'],['light','Светлая'],['dark','Тёмная']].map(([v,l])=>`<button data-act="theme" data-v="${v}" class="${th===v?'on':''}" aria-pressed="${th===v}">${l}</button>`).join('')}</div></div>`;
   h+=`<h2>Валюта</h2><div class="card"><label class="f" for="cur">Знак после суммы, например ₽, ₸, сом</label><input id="cur" data-in="cur" value="${esc(db.cur||'')}" maxlength="6"></div>`;
   h+=`<h2>Где хранятся данные</h2><div class="card"><p style="margin-top:0">Все данные хранятся только в этом браузере на этом телефоне. Вход и пароль не нужны. Интернет не нужен: после первого открытия приложение работает и без сети.</p>
-    ${storeOk?'':'<p style="color:var(--bad);font-weight:600">Браузер не даёт сохранять данные. Откройте ссылку в обычном браузере (Safari или Chrome), не в режиме инкогнито.</p>'}
-    <p class="muted">Если очистить данные браузера, записи пропадут. Раз в месяц сохраняйте резервную копию: скопируйте текст ниже и отправьте себе в заметки или мессенджер.</p>
+    ${(lsOk||idbOk)?'':'<p style="color:var(--bad);font-weight:600">Браузер не даёт сохранять данные. Откройте ссылку в обычном браузере (Safari или Chrome), не в режиме инкогнито.</p>'}
+    <ul class="muted chk"><li>Копия на телефоне: ${lsOk?'основная и запасная (IndexedDB)':'запасная (IndexedDB)'}</li><li id="stPersist">Защита от очистки: проверяем…</li><li>Экран «Домой»: ${isHome()?'приложение установлено':'не установлено, добавьте через «Поделиться» в Safari'}</li><li>Резервная копия: ${db.bk?fmtD(db.bk)+(daysSince(db.bk)>=30?', пора сделать новую':''):'ещё не сохранялась'}</li><li id="stUse"></li></ul>
+    <button class="btn pri wide" data-act="backup">Сохранить копию файлом</button><p class="muted" id="bkMsg" role="status"></p>
+    <p class="muted">Раз в месяц сохраняйте копию файлом. Если очистить данные Safari или сменить телефон, всё вернётся из этого файла через «Восстановить из копии». Ниже тот же текст копии, его можно скопировать вручную.</p>
     <textarea class="code" id="bk" readonly aria-label="Резервная копия">${esc(JSON.stringify(db))}</textarea>
     <div class="row2" style="margin-top:8px"><button class="btn" data-act="copy">Скопировать</button></div><p class="muted" id="copyMsg" role="status"></p></div>`;
   h+=`<h2>Восстановить из копии</h2><div class="card"><textarea class="code" id="rs" placeholder="Вставьте сюда текст резервной копии" aria-label="Текст копии для восстановления"></textarea>
     <label class="f" for="rf">или выберите файл .json</label><input id="rf" type="file" accept=".json,application/json,text/plain">
     <p class="muted">Все текущие данные заменятся данными из копии.</p><button class="btn pri" data-act="restore" data-confirm="Подтвердить замену">Восстановить</button><p class="note" id="rsMsg" role="status"></p></div>`;
   h+=`<h2>${db.groups.length?'Сброс':'Пример и сброс'}</h2><div class="card"><p class="muted" style="margin-top:0">«Удалить все данные» стирает группы, учеников, отметки и оплаты. Вернуть их можно только из резервной копии.</p><div class="acts">${db.groups.length?'':'<button class="btn" data-act="demo">Загрузить пример</button>'}<button class="btn danger" data-act="wipe" data-confirm="Подтвердить удаление">Удалить все данные</button></div></div>`;
+  setTimeout(storageInfo,0);
   return h;
+}
+function storageInfo(){
+  const p=document.getElementById('stPersist'),u=document.getElementById('stUse');
+  try{navigator.storage.persisted().then(v=>{if(p)p.textContent='Защита от очистки: '+(v?'включена':isHome()?'браузер решает сам':'появится после установки на экран «Домой»')})}catch(e){if(p)p.textContent='Защита от очистки: браузер не сообщает'}
+  const kb=Math.max(1,Math.round(JSON.stringify(db).length/1024));
+  const yrs=new Set(db.lessons.map(l=>l.date.slice(0,4)));
+  if(u)u.textContent=`Объём данных: ${kb<1024?kb+' КБ':(kb/1024).toFixed(1)+' МБ'}, история за ${yrs.size||1} ${pl(yrs.size||1,'год','года','лет')}. Места хватит на много лет.`;
 }
 
 /* ---------- отрисовка ---------- */
@@ -693,6 +752,8 @@ document.addEventListener('click',e=>{
   else if(a==='lesson')go({t:'lesson',gid:b.dataset.g,date:b.dataset.d,time:b.dataset.tm},b);
   else if(a==='group'){ui.allLessons=false;go({t:'group',id:b.dataset.id},b)}
   else if(a==='student')go({t:'student',id:b.dataset.id},b);
+  else if(a==='backup')backupFile();
+  else if(a==='hideInstall'){try{localStorage.setItem(HKEY,'1')}catch(e){}render(false)}
   else if(a==='payY'){ui.payY=(ui.payY||new Date().getFullYear())+(+b.dataset.n);ui.payM=ui.payY===new Date().getFullYear()?new Date().getMonth():11;render(false);const c=app.querySelector('.chart');if(c)c.querySelectorAll('i').forEach(i=>{i.style.animation='none';i.offsetHeight;i.style.animation=''})}
   else if(a==='payM'){ui.payM=+b.dataset.m;render(false);const f=app.querySelector(`.mbar[data-m="${ui.payM}"]`);if(f)f.focus({preventScroll:true})}
   else if(a==='setQ'){setPlan(S(v.id),{q:clampQ(qOf(S(v.id))+(+b.dataset.n))})}
@@ -778,6 +839,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
   window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})});
 }
 render(true);
+syncIdb();
 }
 </script>
 
