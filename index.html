@@ -208,6 +208,59 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;displa
 input::-webkit-date-and-time-value{text-align:center}
 .row2>*{min-width:0}
 #app{padding-top:max(12px,calc(env(safe-area-inset-top,0px) + 8px))}
+
+/* плавные нажатия: пружинящее сжатие и отпускание */
+:root{--spring:cubic-bezier(.34,1.45,.5,1);--ease-out:cubic-bezier(.2,.9,.25,1)}
+.btn,.seg button,.seg3 button,.item,.alert,.back,.cta,.h-nav .gb,.h-today,.step button,.mbar{transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .38s var(--spring)}
+.btn:active,.seg button:active,.seg3 button:active,.alert:active,.back:active,.cta:active,.h-nav .gb:active,.h-today:active,.step button:active{transform:scale(.95);transition-duration:.2s,.2s,.2s,.2s,.12s;transition-timing-function:ease,ease,ease,ease,ease-out}
+.item:active{transform:scale(.975);transition-duration:.2s,.2s,.2s,.2s,.12s}
+nav.tabs button svg{transition:transform .38s var(--spring)}
+.view{transform-origin:50% 0}
+.view.tab-r{animation:tabR .34s var(--ease-out)}
+.view.tab-l{animation:tabL .34s var(--ease-out)}
+@keyframes tabR{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes tabL{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+.view.fade{animation:fadeIn .22s ease-out}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+body.busy{pointer-events:none}
+
+/* настройки абонемента */
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:10px}
+.setrow+.setrow{border-top:1px solid var(--line)}
+.setrow .lbl{flex:1}
+.setrow .lbl b{display:block}
+.step{flex:none;display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--ring)}
+.step button{width:40px;height:40px;border:0;border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:22px;line-height:1;cursor:pointer;box-shadow:0 1px 2px var(--sh1);display:inline-flex;align-items:center;justify-content:center;padding:0}
+.step button:disabled{opacity:.35;cursor:default}
+.step input{width:52px;min-height:40px;padding:0;border:0;background:none;text-align:center;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.step input::-webkit-inner-spin-button,.step input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.step .val{min-width:52px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.sw{flex:none;position:relative;width:52px;height:32px;border-radius:999px;border:0;background:var(--line);cursor:pointer;padding:0;transition:background-color .25s ease}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .35s var(--spring)}
+.sw[aria-checked=true]{background:var(--ok)}
+.sw[aria-checked=true]::after{transform:translateX(20px)}
+
+/* аналитика оплат */
+.ynav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.ynav .y{font-family:"Oswald","Arial Narrow",sans-serif-condensed,sans-serif;font-weight:700;font-size:24px;font-variant-numeric:tabular-nums}
+.ynav .btn{width:40px;min-height:40px;padding:0;border-radius:50%}
+.chart{display:grid;grid-template-columns:repeat(12,1fr);gap:2px;align-items:end;height:150px;margin:14px 0 4px}
+.mbar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%;border:0;background:none;padding:0;cursor:pointer;color:var(--mute);font:inherit;font-size:11px;font-weight:600;border-radius:10px}
+.mbar i{display:block;width:min(70%,18px);min-height:3px;border-radius:4px 4px 2px 2px;background:color-mix(in oklch,var(--mute) 45%,var(--card));transform-origin:50% 100%;animation:barUp .5s var(--ease-out) backwards}
+.mbar.on{color:var(--ink)}
+.mbar.on i{background:var(--cta)}
+.mbar.zero i{background:var(--line)}
+.mbar:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@keyframes barUp{from{transform:scaleY(0)}to{transform:none}}
+.view.still .mbar i{animation:none}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.kpi{background:var(--bg);border-radius:16px;padding:10px 12px}
+.kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mute)}
+.delta{font-size:14px;font-weight:600}
+.delta.up{color:var(--ok)}
+.delta.down{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -259,13 +312,16 @@ const S=id=>db.students.find(s=>s.id===id);
 const byName=(a,b)=>a.name.localeCompare(b.name,'ru');
 const inGroup=gid=>db.students.filter(s=>(s.gid||'')===(gid||'')).sort(byName);
 
-/* Подсчёт: каждая оплата = 12 уроков (+ доп. уроки, добавленные вручную).
-   Отмеченные уроки списываются по порядку дат. Первый пропуск в оплаченном
-   месяце не списывается (отработка), второй и следующие списываются. */
+/* Подсчёт: каждая оплата = абонемент на p.q уроков (по умолчанию 12) + доп. уроки.
+   Отмеченные уроки списываются по порядку дат. Первые p.cp пропусков в абонементе
+   не списываются (отработка; по умолчанию 1, 0 = защита выключена).
+   Старые оплаты без q/cp считаются по прежнему правилу: 12 уроков, 1 пропуск. */
+const qOf=x=>x&&x.q>0?x.q:LESSONS;
+const cpOf=x=>x&&x.cp>=0?x.cp:1;
 function stat(sid){
   const st=S(sid);
   const pays=(st.pays||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
-  const cyc=pays.map(p=>({p,quota:LESSONS+(p.extra||0),used:0,comp:false,abs:0,list:[]}));
+  const cyc=pays.map(p=>({p,base:qOf(p),quota:qOf(p)+(p.extra||0),used:0,comp:0,cpMax:cpOf(p),abs:0,list:[]}));
   const recs=[];
   db.lessons.forEach(l=>{const m=l.marks&&l.marks[sid];if(m&&m.s)recs.push({l,m})});
   recs.sort((a,b)=>(a.l.date+a.l.time).localeCompare(b.l.date+b.l.time));
@@ -273,7 +329,7 @@ function stat(sid){
   for(const r of recs){
     if(c>=cyc.length){debt++;kind[r.l.id]=r.m.s==='p'?'p':'da';continue}
     const cy=cyc[c];
-    if(r.m.s==='a'&&!cy.comp){cy.comp=true;kind[r.l.id]='c'}
+    if(r.m.s==='a'&&cy.comp<cy.cpMax){cy.comp++;kind[r.l.id]='c'}
     else{cy.used++;if(r.m.s==='a'){cy.abs++;kind[r.l.id]='a'}else kind[r.l.id]='p';cy.list.push(kind[r.l.id])}
     if(cy.used>=cy.quota)c++;
   }
@@ -287,11 +343,57 @@ function badge(s){
   return `<span class="chip">Осталось ${s.left}</span>`;
 }
 
+const clampQ=n=>Math.max(1,Math.min(60,n|0));
+/* Настройки абонемента ученика: действуют на текущий абонемент и будущие оплаты */
+function setPlan(st,ch){
+  if(!st)return;
+  const s=stat(st.id);
+  if(ch.q!=null){st.q=ch.q;if(s.cur)s.cur.p.q=ch.q}
+  if(ch.cp!=null){st.cp=ch.cp;if(s.cur)s.cur.p.cp=ch.cp}
+  if(ch.cpPrev!=null)st.cpPrev=ch.cpPrev;
+  if(st.cp>qOf(st)){st.cp=qOf(st);if(s.cur)s.cur.p.cp=st.cp}
+  commit();
+}
+
 /* ---------- навигация ---------- */
 const ui={tab:'today',date:today(),stack:[],view:{t:'today'},showExtra:false};
-function go(v){ui.stack.push(ui.view);ui.view=v;render(true)}
-function back(){ui.view=ui.stack.pop()||{t:ui.tab};render(true)}
-function tab(t){ui.tab=t;ui.stack=[];ui.view={t};render(true)}
+const TABS=['today','groups','pay','more'];
+const calm=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
+let anim=false;
+const rectOf=el=>{if(!el||!el.getBoundingClientRect)return null;const r=el.getBoundingClientRect();return r.width&&r.height?{x:r.left,y:r.top,w:r.width,h:r.height}:null};
+/* Открытие «как в macOS»: новый экран вырастает из того места, куда нажали */
+function go(v,from){
+  if(anim)return;
+  const r=rectOf(from);
+  ui.stack.push({v:ui.view,y:window.scrollY,r});ui.view=v;
+  render('open');
+  if(r)zoom(r,true);
+}
+function back(){
+  if(anim)return;
+  const e=ui.stack.pop()||{v:{t:ui.tab},y:0,r:null};
+  const done=()=>{ui.view=e.v;render('back',e.y)};
+  if(e.r&&!calm())zoom(e.r,false,done);else done();
+}
+function tab(t){
+  if(anim)return;
+  const dir=TABS.indexOf(t)-TABS.indexOf(ui.tab);
+  ui.tab=t;ui.stack=[];ui.view={t};render(dir>0?'tab-r':dir<0?'tab-l':'fade');
+}
+function zoom(r,open,done){
+  const el=app.firstElementChild;
+  if(!el||!el.animate||calm()){done&&done();return}
+  const b=el.getBoundingClientRect();
+  const t=Math.max(0,r.y-b.top),l=Math.max(0,r.x-b.left),rt=Math.max(0,b.right-r.x-r.w),bt=Math.max(0,b.bottom-r.y-r.h);
+  const small=`inset(${t}px ${rt}px ${bt}px ${l}px round 24px)`,full=`inset(0px 0px 0px 0px round 0px)`;
+  const ox=r.x-b.left+r.w/2,oy=r.y-b.top+r.h/2;
+  el.style.transformOrigin=`${ox}px ${oy}px`;
+  const kf=[{clipPath:small,transform:'scale(.92)',opacity:.35},{clipPath:full,transform:'scale(1)',opacity:1}];
+  anim=true;document.body.classList.add('busy');
+  const a=el.animate(open?kf:kf.slice().reverse(),{duration:open?420:300,easing:open?'cubic-bezier(.2,.95,.25,1)':'cubic-bezier(.4,0,.7,.2)',fill:open?'none':'forwards'});
+  const fin=()=>{anim=false;document.body.classList.remove('busy');if(open)el.style.transformOrigin='';done&&done()};
+  a.onfinish=fin;a.oncancel=fin;
+}
 
 function hdr(title,sub,withBack){
   return `<header class="top">${withBack?'<button class="back" data-act="back" aria-label="Назад">'+IC.l+'</button>':''}<div><h1>${esc(title)}</h1>${sub?`<p class="sub">${sub}</p>`:''}</div></header>`;
@@ -378,8 +480,8 @@ function vLesson(v){
     const m=(l&&l.marks[st.id])||{};
     const s=stat(st.id);const k=l?s.kind[l.id]:'';
     let note='';
-    if(k==='c')note='Первый пропуск в месяце: урок не списан, будет отработка.';
-    else if(k==='a')note='Повторный пропуск: урок списан.';
+    if(k==='c')note='Пропуск с отработкой: урок не списан.';
+    else if(k==='a')note=s.cur&&!s.cur.cpMax||!s.cur&&!cpOf(st)?'Защита от пропуска выключена: урок списан.':'Отработки в этом абонементе закончились: урок списан.';
     else if(k==='da')note='Пропуск без оплаты: спишется из следующей оплаты.';
     h+=`<div class="st"><div class="nm"><b>${esc(st.name)}</b>${badge(s)}</div>
       <div class="seg"><button class="p ${m.s==='p'?'on':''}" data-act="mark" data-sid="${st.id}" data-s="p" aria-pressed="${m.s==='p'}">Был</button><button class="a ${m.s==='a'?'on':''}" data-act="mark" data-sid="${st.id}" data-s="a" aria-pressed="${m.s==='a'}">Не был</button></div>
@@ -440,24 +542,35 @@ function vStudent(v){
   h+='<div class="card">';
   if(s.cur){
     const q=s.cur.quota;const used=s.cur.used;
-    h+=`<div class="big">Осталось ${ur(s.left)}</div><div class="muted">Списано ${used} из ${q}${s.cur.p.extra?` (12 + ${s.cur.p.extra} доп.)`:''} · оплата от ${fmtD(s.cur.p.date)}</div>`;
+    h+=`<div class="big">Осталось ${ur(s.left)}</div><div class="muted">Списано ${used} из ${q}${s.cur.p.extra?` (${s.cur.base} + ${s.cur.p.extra} доп.)`:''} · оплата от ${fmtD(s.cur.p.date)}</div>`;
     h+='<div class="dots" aria-hidden="true">';
-    for(let i=0;i<q;i++)h+=`<span class="${s.cur.list[i]||''}${i>=LESSONS?' x':''}"></span>`;
+    for(let i=0;i<q;i++)h+=`<span class="${s.cur.list[i]||''}${i>=s.cur.base?' x':''}"></span>`;
     h+='</div>';
-    h+=`<p class="note">${s.cur.comp?'Пропуск с отработкой в этом месяце уже использован: следующий пропуск будет списан.':'Первый пропуск в этом месяце не списывается (отработка).'}</p>`;
+    const cm=s.cur.cpMax,cl=cm-s.cur.comp;
+    h+=`<p class="note">${!cm?'Защита от пропуска выключена: каждый пропуск списывается.':cl<=0?(cm===1?'Пропуск с отработкой в этом абонементе уже использован':'Все '+cm+' пропуска с отработкой использованы')+': следующий пропуск будет списан.':cm===1?'Первый пропуск в этом абонементе не списывается (отработка).':`Не списываются ${cm} ${pl(cm,'пропуск','пропуска','пропусков')} в абонементе, осталось ${cl}.`}</p>`;
     if(s.soon)h+=`<p class="note" style="color:var(--warn);font-weight:600">Скоро нужна оплата.</p>`;
   }else{
     h+=`<div class="big" style="color:var(--bad)">${s.hasPay?'Нужна оплата':'Оплаты ещё не было'}</div>`;
-    h+=`<div class="muted">${s.debt?`Проведено без оплаты: ${ur(s.debt)}. Они спишутся из следующей оплаты.`:s.hasPay?'Все 12 уроков оплаченного месяца списаны.':'Запишите оплату, чтобы начать отсчёт 12 уроков.'}</div>`;
+    h+=`<div class="muted">${s.debt?`Проведено без оплаты: ${ur(s.debt)}. Они спишутся из следующей оплаты.`:s.hasPay?'Все уроки оплаченного абонемента списаны.':`Запишите оплату, чтобы начать отсчёт ${ur(qOf(st))}.`}</div>`;
   }
   h+=`<div class="row2" style="margin-top:12px"><button class="btn" data-act="extra" data-n="1" ${s.hasPay?'':'disabled'}>Добавить доп. урок</button><button class="btn" data-act="extra" data-n="-1" ${s.pays.some(p=>p.extra>0)?'':'disabled'}>Убрать доп. урок</button></div>
-    <p class="muted">Доп. урок добавляется к текущему месяцу, например если урок пропустил учитель.</p></div>`;
+    <p class="muted">Доп. урок добавляется к текущему абонементу, например если урок пропустил учитель.</p></div>`;
 
-  h+=`<h2>Записать оплату</h2><form class="card" data-form="pay"><div class="row2"><div><label class="f" for="pa">Сумма</label><input id="pa" name="a" type="number" inputmode="decimal" min="0" step="any" value="${s.pays.length?esc(s.pays[s.pays.length-1].amount):''}" required></div><div><label class="f" for="pd">Дата</label><input id="pd" name="d" type="date" value="${today()}" required></div></div><button class="btn pri wide" style="margin-top:12px">Записать оплату: +12 уроков</button></form>`;
+  const pq=qOf(st),pc=cpOf(st);
+  h+=`<h2>Абонемент</h2><div class="card">
+    <div class="setrow"><div class="lbl"><b>Уроков за оплату</b><span class="muted">По умолчанию 12</span></div>
+      <div class="step"><button data-act="setQ" data-n="-1" aria-label="Меньше уроков" ${pq<=1?'disabled':''}>−</button><input type="number" inputmode="numeric" min="1" max="60" data-in="planQ" value="${pq}" aria-label="Уроков за оплату"><button data-act="setQ" data-n="1" aria-label="Больше уроков" ${pq>=60?'disabled':''}>+</button></div></div>
+    <div class="setrow"><div class="lbl"><b>Защита от пропуска</b><span class="muted">${pc?'Пропуск не списывается, урок отрабатывается':'Выключена: каждый пропуск списывается'}</span></div>
+      <button class="sw" role="switch" aria-checked="${pc>0}" data-act="cpToggle" aria-label="Защита от пропуска"></button></div>
+    ${pc?`<div class="setrow"><div class="lbl"><b>Сколько пропусков не списывать</b><span class="muted">За один абонемент</span></div>
+      <div class="step"><button data-act="setCp" data-n="-1" aria-label="Меньше" ${pc<=1?'disabled':''}>−</button><span class="val" aria-live="polite">${pc}</span><button data-act="setCp" data-n="1" aria-label="Больше" ${pc>=pq?'disabled':''}>+</button></div></div>`:''}
+    <p class="muted" style="margin-bottom:0">Изменения действуют на текущий абонемент и следующие оплаты. Прошлые оплаты не меняются.</p></div>`;
+
+  h+=`<h2>Записать оплату</h2><form class="card" data-form="pay"><div class="row2"><div><label class="f" for="pa">Сумма</label><input id="pa" name="a" type="number" inputmode="decimal" min="0" step="any" value="${s.pays.length?esc(s.pays[s.pays.length-1].amount):''}" required></div><div><label class="f" for="pd">Дата</label><input id="pd" name="d" type="date" value="${today()}" required></div></div><button class="btn pri wide" style="margin-top:12px">Записать оплату: +${ur(qOf(st))}</button></form>`;
 
   if(s.pays.length){
     h+='<h2>История оплат</h2><div class="card">';
-    s.pays.slice().reverse().forEach(p=>{h+=`<div class="hist" style="grid-template-columns:1fr auto auto;align-items:center"><span>${fmtD(p.date)}${p.extra?` <span class="chip acc">+${p.extra} доп.</span>`:''}</span><b style="white-space:nowrap">${money(p.amount)}</b><button class="btn danger" style="min-height:36px;padding:0 10px" data-act="delPay" data-pid="${p.id}" data-confirm="Удалить?" aria-label="Удалить оплату от ${fmtD(p.date)}">${IC.x}</button></div>`});
+    s.pays.slice().reverse().forEach(p=>{h+=`<div class="hist" style="grid-template-columns:1fr auto auto;align-items:center"><span>${fmtD(p.date)} <span class="muted">· ${ur(qOf(p))}</span>${p.extra?` <span class="chip acc">+${p.extra} доп.</span>`:''}</span><b style="white-space:nowrap">${money(p.amount)}</b><button class="btn danger" style="min-height:36px;padding:0 10px" data-act="delPay" data-pid="${p.id}" data-confirm="Удалить?" aria-label="Удалить оплату от ${fmtD(p.date)}">${IC.x}</button></div>`});
     h+='</div>';
   }
 
@@ -486,12 +599,40 @@ function vPay(){
   h+=need.length?need.map(row).join(''):'<div class="card muted">Все оплатили.</div>';
   h+=`<h2>Скоро закончатся уроки (${soon.length})</h2>`;
   h+=soon.length?soon.map(row).join(''):'<div class="card muted">У всех осталось больше 2 уроков.</div>';
-  const ym=today().slice(0,7);
-  const pays=[];db.students.forEach(st=>(st.pays||[]).forEach(p=>pays.push({st,p})));
+  h+=payStats();
+  return h;
+}
+
+/* Аналитика оплат: год по месяцам, любой месяц можно открыть */
+const MONN=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const MONS=['Я','Ф','М','А','М','И','И','А','С','О','Н','Д'];
+function payStats(){
+  const now=new Date(),cy=now.getFullYear();
+  const pays=[];db.students.forEach(st=>(st.pays||[]).forEach(p=>{if(p.date)pays.push({st,p})}));
+  const minY=Math.min(cy,...pays.map(x=>+x.p.date.slice(0,4)).filter(Boolean));
+  const y=ui.payY||cy;const m=ui.payM!=null?ui.payM:(y===cy?now.getMonth():11);
+  const sums=Array(12).fill(0),cnt=Array(12).fill(0);
+  pays.forEach(x=>{if(+x.p.date.slice(0,4)===y){const i=+x.p.date.slice(5,7)-1;sums[i]+=Number(x.p.amount||0);cnt[i]++}});
+  const tot=sums.reduce((a,b)=>a+b,0),n=cnt.reduce((a,b)=>a+b,0),max=Math.max(...sums,1);
+  const months=y===cy?now.getMonth()+1:12;
+  let h=`<h2>Аналитика оплат</h2><div class="card">
+    <div class="ynav"><button class="btn" data-act="payY" data-n="-1" aria-label="Предыдущий год" ${y<=minY?'disabled':''}>${IC.l}</button><span class="y">${y}</span><button class="btn" data-act="payY" data-n="1" aria-label="Следующий год" ${y>=cy?'disabled':''}>${IC.r}</button></div>
+    <div class="big">${money(tot)}</div><div class="muted">За ${y} год · ${n} ${pl(n,'оплата','оплаты','оплат')}</div>
+    <div class="chart" role="group" aria-label="Оплаты по месяцам ${y} года">`;
+  for(let i=0;i<12;i++){
+    const hp=sums[i]?Math.max(4,Math.round(sums[i]/max*100)):0;
+    h+=`<button class="mbar${i===m?' on':''}${sums[i]?'':' zero'}" data-act="payM" data-m="${i}" aria-pressed="${i===m}" aria-label="${MONN[i]}: ${money(sums[i])}" title="${MONN[i]}: ${money(sums[i])}"><i style="height:calc(${hp}% - 22px);animation-delay:${i*25}ms"></i>${MONS[i]}</button>`;
+  }
+  h+=`</div><div class="kpis"><div class="kpi"><b>${money(Math.round(tot/months))}</b><span>в среднем за месяц</span></div><div class="kpi"><b>${money(Math.max(...sums))}</b><span>лучший месяц${tot?': '+MONN[sums.indexOf(Math.max(...sums))]:''}</span></div></div></div>`;
+  const ym=y+'-'+pad(m+1);
   const mon=pays.filter(x=>x.p.date.slice(0,7)===ym).sort((a,b)=>b.p.date.localeCompare(a.p.date));
-  const sum=mon.reduce((t,x)=>t+Number(x.p.amount||0),0);
-  h+=`<h2>Оплаты за ${['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'][new Date().getMonth()]}</h2><div class="card"><div class="big">${money(sum)}</div><div class="muted">${mon.length} ${pl(mon.length,'оплата','оплаты','оплат')}</div>`;
-  mon.forEach(x=>{h+=`<div class="hist" style="grid-template-columns:auto 1fr auto"><span class="d">${fmtD(x.p.date)}</span><span>${esc(x.st.name)}</span><b style="white-space:nowrap">${money(x.p.amount)}</b></div>`});
+  const prev=m?sums[m-1]:null,dl=prev!=null&&(sums[m]||prev)?sums[m]-prev:null;
+  let vis=0,abs=0;db.lessons.forEach(l=>{if(l.date.slice(0,7)===ym)Object.values(l.marks||{}).forEach(k=>{if(k.s==='p')vis++;else if(k.s==='a')abs++})});
+  h+=`<h2>Оплаты за ${MONN[m]} ${y}</h2><div class="card"><div class="big">${money(sums[m])}</div>
+    <div class="muted">${cnt[m]} ${pl(cnt[m],'оплата','оплаты','оплат')}${dl!=null?` · <span class="delta ${dl>0?'up':dl<0?'down':''}">${dl>0?'+':dl<0?'−':''}${money(Math.abs(dl))} к ${['январю','февралю','марту','апрелю','маю','июню','июлю','августу','сентябрю','октябрю','ноябрю','декабрю'][m-1]}</span>`:''}</div>
+    <div class="muted">Посещений: ${vis} · пропусков: ${abs}</div>`;
+  if(!mon.length)h+=`<p class="muted" style="margin-bottom:0">В этом месяце оплат не было.</p>`;
+  mon.forEach(x=>{h+=`<button class="hist item" style="grid-template-columns:auto 1fr auto;display:grid;box-shadow:none;border-radius:12px;margin:0;padding-inline:0;background:none" data-act="student" data-id="${x.st.id}"><span class="d">${fmtD(x.p.date)}</span><span>${esc(x.st.name)}</span><b style="white-space:nowrap">${money(x.p.amount)}</b></button>`});
   h+='</div>';
   return h;
 }
@@ -502,7 +643,7 @@ function vMore(){
   const th=getTheme();
   h+=`<h2>Оформление</h2><div class="card"><div class="seg3" role="group" aria-label="Тема">${[['auto','Авто'],['light','Светлая'],['dark','Тёмная']].map(([v,l])=>`<button data-act="theme" data-v="${v}" class="${th===v?'on':''}" aria-pressed="${th===v}">${l}</button>`).join('')}</div></div>`;
   h+=`<h2>Валюта</h2><div class="card"><label class="f" for="cur">Знак после суммы, например ₽, ₸, сом</label><input id="cur" data-in="cur" value="${esc(db.cur||'')}" maxlength="6"></div>`;
-  h+=`<h2>Где хранятся данные</h2><div class="card"><p style="margin-top:0">Все данные хранятся только в этом браузере на этом телефоне. Вход и пароль не нужны.</p>
+  h+=`<h2>Где хранятся данные</h2><div class="card"><p style="margin-top:0">Все данные хранятся только в этом браузере на этом телефоне. Вход и пароль не нужны. Интернет не нужен: после первого открытия приложение работает и без сети.</p>
     ${storeOk?'':'<p style="color:var(--bad);font-weight:600">Браузер не даёт сохранять данные. Откройте ссылку в обычном браузере (Safari или Chrome), не в режиме инкогнито.</p>'}
     <p class="muted">Если очистить данные браузера, записи пропадут. Раз в месяц сохраняйте резервную копию: скопируйте текст ниже и отправьте себе в заметки или мессенджер.</p>
     <textarea class="code" id="bk" readonly aria-label="Резервная копия">${esc(JSON.stringify(db))}</textarea>
@@ -516,16 +657,18 @@ function vMore(){
 
 /* ---------- отрисовка ---------- */
 const app=document.getElementById('app');
-function render(top){
+function render(mode,toY){
   const v=ui.view;
   const map={today:vToday,groups:vGroups,group:vGroup,student:vStudent,lesson:vLesson,pay:vPay,more:vMore};
   const y=window.scrollY;
-  app.innerHTML=`<div class="view${top?'':' still'}">`+(map[v.t]||vToday)(v)+'</div>';
+  const top=!!mode;
+  const cls=mode==='open'?(ui.stack.length&&ui.stack[ui.stack.length-1].r&&!calm()?' still':''):mode==='back'?' fade':typeof mode==='string'?' '+mode:mode?'':' still';
+  app.innerHTML=`<div class="view${cls}">`+(map[v.t]||vToday)(v)+'</div>';
   const tbs=[...document.querySelectorAll('#tabs [data-tab]')];tbs.forEach(b=>b.classList.toggle('on',b.dataset.tab===ui.tab));document.querySelector('#tabs .pill').style.transform=`translateX(${tbs.findIndex(b=>b.dataset.tab===ui.tab)*100}%)`;
   const need=db.students.filter(s=>stat(s.id).need).length;
   const pb=document.querySelector('#tabs [data-tab=pay]');const old=pb.querySelector('.cnt');if(old)old.remove();
   if(need)pb.insertAdjacentHTML('beforeend',`<span class="cnt">${need}</span>`);
-  window.scrollTo({top:top?0:y,behavior:'instant'});
+  window.scrollTo({top:toY!=null?toY:top?0:y,behavior:'instant'});
 }
 function commit(){save();render(false)}
 
@@ -547,9 +690,14 @@ document.addEventListener('click',e=>{
   else if(a==='goToday'){ui.date=today();render(false)}
   else if(a==='toggleExtra'){ui.showExtra=!ui.showExtra;render(false)}
   else if(a==='theme'){try{localStorage.setItem(TKEY,b.dataset.v)}catch(e){}applyTheme(b.dataset.v);render(false)}
-  else if(a==='lesson')go({t:'lesson',gid:b.dataset.g,date:b.dataset.d,time:b.dataset.tm});
-  else if(a==='group'){ui.allLessons=false;go({t:'group',id:b.dataset.id})}
-  else if(a==='student')go({t:'student',id:b.dataset.id});
+  else if(a==='lesson')go({t:'lesson',gid:b.dataset.g,date:b.dataset.d,time:b.dataset.tm},b);
+  else if(a==='group'){ui.allLessons=false;go({t:'group',id:b.dataset.id},b)}
+  else if(a==='student')go({t:'student',id:b.dataset.id},b);
+  else if(a==='payY'){ui.payY=(ui.payY||new Date().getFullYear())+(+b.dataset.n);ui.payM=ui.payY===new Date().getFullYear()?new Date().getMonth():11;render(false);const c=app.querySelector('.chart');if(c)c.querySelectorAll('i').forEach(i=>{i.style.animation='none';i.offsetHeight;i.style.animation=''})}
+  else if(a==='payM'){ui.payM=+b.dataset.m;render(false);const f=app.querySelector(`.mbar[data-m="${ui.payM}"]`);if(f)f.focus({preventScroll:true})}
+  else if(a==='setQ'){setPlan(S(v.id),{q:clampQ(qOf(S(v.id))+(+b.dataset.n))})}
+  else if(a==='setCp'){const st=S(v.id);setPlan(st,{cp:Math.max(1,Math.min(qOf(st),cpOf(st)+(+b.dataset.n)))})}
+  else if(a==='cpToggle'){const st=S(v.id);const on=cpOf(st)>0;setPlan(st,on?{cp:0,cpPrev:cpOf(st)}:{cp:Math.max(1,st.cpPrev||1)})}
   else if(a==='allLessons'){ui.allLessons=true;render(false)}
   else if(a==='mark'){const l=ensureLesson(v);const m=l.marks[b.dataset.sid]||(l.marks[b.dataset.sid]={});m.s=m.s===b.dataset.s?'':b.dataset.s;commit();const nb=app.querySelector(`[data-act=mark][data-sid="${b.dataset.sid}"][data-s="${b.dataset.s}"]`);if(nb)nb.classList.add('just')}
   else if(a==='allP'){const l=ensureLesson(v);inGroup(v.gid).forEach(st=>{const m=l.marks[st.id]||(l.marks[st.id]={});if(!m.s)m.s='p'});commit()}
@@ -574,7 +722,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,k=f.dataset.form,fd=new FormData(f),v=ui.view;
   if(k==='addGroup'){const n=String(fd.get('n')).trim();if(n){db.groups.push({id:uid(),name:n,sched:[]});commit()}}
   else if(k==='addStudent'){const n=String(fd.get('n')).trim();if(n){db.students.push({id:uid(),name:n,gid:v.id,pays:[]});save();render(false);const i=app.querySelector('[data-form=addStudent] input');if(i)i.focus()}}
-  else if(k==='pay'){const st=S(v.id);st.pays=st.pays||[];st.pays.push({id:uid(),date:String(fd.get('d')),amount:Number(fd.get('a'))||0,extra:0});commit()}
+  else if(k==='pay'){const st=S(v.id);st.pays=st.pays||[];st.pays.push({id:uid(),date:String(fd.get('d')),amount:Number(fd.get('a'))||0,extra:0,q:qOf(st),cp:cpOf(st)});commit()}
   else if(k==='extraLesson'){ui.showExtra=false;go({t:'lesson',gid:String(fd.get('g')),date:ui.date,time:String(fd.get('t'))})}
 });
 document.addEventListener('input',e=>{
@@ -590,6 +738,7 @@ document.addEventListener('change',e=>{
   if(t.id==='rf'&&t.files&&t.files[0]){const r=new FileReader();r.onload=()=>{document.getElementById('rs').value=String(r.result)};r.readAsText(t.files[0]);return}
   if(!k)return;
   if(k==='sgroup'){S(v.id).gid=t.value;commit()}
+  else if(k==='planQ'){const n=parseInt(t.value,10);if(n>0)setPlan(S(v.id),{q:clampQ(n)});else render(false)}
   else if(k==='schedDay'||k==='schedTime'){const g=G(v.id);const d=+t.dataset.d;g.sched=g.sched||[];
     const box=app.querySelector(`[data-in=schedDay][data-d="${d}"]`),tm=app.querySelector(`[data-in=schedTime][data-d="${d}"]`);
     g.sched=g.sched.filter(x=>x.d!==d);
@@ -609,6 +758,8 @@ function demo(){
   const mk=(n,g,i)=>({id:uid(),name:n,gid:g.id,pays:[{id:uid(),date:start,amount:i===2?4000:5000,extra:0}]});
   d.students=[...names1.map((n,i)=>mk(n,g1,i)),...names2.map((n,i)=>mk(n,g2,i))];
   d.students[1].pays.push({id:uid(),date:addDays(today(),-6),amount:5000,extra:0});
+  d.students[6].q=8;d.students[6].cp=0;d.students[6].pays.forEach(p=>{p.q=8;p.cp=0});
+  d.students[0].pays.unshift({id:uid(),date:addDays(start,-40),amount:5000,extra:0});
   const cmts=['Хорошо работал','Не сделал домашнее задание','Отлично, повторить тему','Опоздал на 10 минут',''];
   let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
   for(let dt=start;dt<today();dt=addDays(dt,1)){
@@ -621,6 +772,11 @@ function demo(){
   return d;
 }
 
+document.addEventListener('touchstart',()=>{},{passive:true});
+/* офлайн-режим: service worker кэширует приложение для работы без интернета */
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})});
+}
 render(true);
 }
 </script>
