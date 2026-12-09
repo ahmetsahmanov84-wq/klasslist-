@@ -2,7 +2,7 @@
    Страница берётся из сети, когда она есть (так сразу приходят новые версии),
    и из кэша, когда интернета нет. Иконки и шрифт берутся из кэша и тихо обновляются.
    Данные учеников хранятся в localStorage и сюда не попадают. */
-const VERSION='klasslist-v4';
+const VERSION='klasslist-v5';
 const CORE=['./','./index.html','./manifest.webmanifest','./icons/klasslist-32.png','./icons/klasslist-180.png','./icons/klasslist-192.png','./icons/klasslist-512.png'];
 
 self.addEventListener('install',e=>{

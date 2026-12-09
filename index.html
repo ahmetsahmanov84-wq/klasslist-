@@ -467,6 +467,9 @@ function dayItems(date){
   });
   return items.sort((a,b)=>a.time.localeCompare(b.time));
 }
+/* Индивидуальная группа: каждый ученик = отдельный урок. По умолчанию по названию («Индивидуальные»), можно переключить в настройках группы */
+const isInd=g=>g&&(g.ind!=null?!!g.ind:/индивид/i.test(g.name||''));
+const dayCount=items=>items.reduce((n,it)=>n+(isInd(it.g)?Math.max(1,inGroup(it.g.id).length):1),0);
 function hero(d,items){
   const isT=d===today(),w=fmtDL(d).split(', ');
   const marks=it=>it.l?Object.values(it.l.marks||{}).filter(m=>m.s).length:0;
@@ -474,7 +477,7 @@ function hero(d,items){
   let front;
   if(next){
     const n=inGroup(next.g.id).length,m=marks(next);
-    front=`<div class="h-img scene" aria-hidden="true"><span><span class="n disp">${items.length}</span><span class="u">${pl(items.length,'урок','урока','уроков')} в этот день</span></span></div>
+    front=`<div class="h-img scene" aria-hidden="true"><span><span class="n disp">${dayCount(items)}</span><span class="u">${pl(dayCount(items),'урок','урока','уроков')} в этот день</span></span></div>
       <div class="h-info"><span class="lab">${m>=n&&n?'Отмечено':'Ближайший урок'}</span><span class="tm disp">${esc(next.time)||'—'}</span><span class="g">${esc(next.g.name)}</span>
       <span class="muted">Отмечено ${m} из ${n}</span>
       <button class="cta" data-act="lesson" data-g="${next.g.id}" data-d="${d}" data-tm="${esc(next.time)}">${m?'Открыть урок':'Отметить'} ${IC.r}</button></div>`;
@@ -595,6 +598,8 @@ function vGroup(v){
       h+=`<button class="item" data-act="lesson" data-g="${g.id}" data-d="${l.date}" data-tm="${esc(l.time)}"><span class="grow"><span class="t">${fmtD(l.date)}</span> <span class="s">${DOW[dowOf(l.date)]}${l.time?' '+esc(l.time):''}</span></span><span class="chip ok">Был: ${p}</span>${a?`<span class="chip bad">Не был: ${a}</span>`:''}<span class="chev">${IC.r}</span></button>`});
     if(ls.length>10&&!ui.allLessons)h+=`<button class="btn wide" data-act="allLessons">Показать все (${ls.length})</button>`;
     h+=`<h2>Настройки группы</h2><div class="card"><label class="f" for="gname">Название</label><input id="gname" data-in="gname" value="${esc(g.name)}">
+      <div class="setrow"><div class="lbl"><b>Индивидуальные занятия</b><span class="muted">${isInd(g)?'Каждый ученик считается отдельным уроком дня':'Вся группа считается одним уроком дня'}</span></div>
+      <button class="sw" role="switch" aria-checked="${isInd(g)}" data-act="indToggle" aria-label="Индивидуальные занятия"></button></div>
       <p class="muted">Если удалить группу, ученики и их история останутся в «Без группы».</p><button class="btn danger" data-act="delGroup" data-confirm="Подтвердить удаление">Удалить группу</button></div>`;
   }
   return h;
@@ -603,9 +608,22 @@ function vGroup(v){
 /* ---------- Ученик ---------- */
 /* Подсказка для ручной отметки: последний урок по расписанию (до сегодня включительно) без отметки */
 function schedTime(gid,date){const g=G(gid);const x=g&&(g.sched||[]).find(z=>z.d===dowOf(date));return x?x.t||'':''}
+const nowHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const happened=(d,t)=>d<today()||(d===today()&&(t||'00:00')<=nowHM());
+/* Прошедшие уроки по расписанию без отметки ученика: с первой оплаты (не дальше 120 дней назад) */
+function pastList(st){
+  const g=G(st.gid);if(!g||!(g.sched||[]).length)return [];
+  const pays=(st.pays||[]).map(p=>p.date).sort();const lim=addDays(today(),-120);
+  let from=pays.length?pays[0]:addDays(today(),-30);if(from<lim)from=lim;
+  const out=[];
+  for(let d=today();d>=from;d=addDays(d,-1))(g.sched||[]).filter(z=>z.d===dowOf(d)).forEach(x=>{const t=x.t||'';
+    if(!happened(d,t))return;const l=db.lessons.find(l=>l.gid===g.id&&l.date===d&&l.time===t);
+    if(!(l&&l.marks[st.id]&&l.marks[st.id].s))out.push({date:d,time:t})});
+  return out;
+}
 function pastDefault(st){
   const g=G(st.gid);const t0=today();
-  if(g&&(g.sched||[]).length)for(let i=0;i<60;i++){const d=addDays(t0,-i);const x=(g.sched||[]).find(z=>z.d===dowOf(d));if(!x)continue;
+  if(g&&(g.sched||[]).length)for(let i=0;i<60;i++){const d=addDays(t0,-i);const x=(g.sched||[]).find(z=>z.d===dowOf(d));if(!x||!happened(d,x.t))continue;
     const l=db.lessons.find(l=>l.gid===g.id&&l.date===d&&l.time===(x.t||''));if(!(l&&l.marks[st.id]&&l.marks[st.id].s))return {date:d,time:x.t||''}}
   return {date:t0,time:schedTime(st.gid,t0)};
 }
@@ -631,10 +649,16 @@ function vStudent(v){
     <p class="muted">Доп. урок добавляется к текущему абонементу, например если урок пропустил учитель.</p></div>`;
 
   {const pd=pastDefault(st);const msg=ui.pmFor===st.id?ui.pmMsg:'';ui.pmMsg='';
-  h+=`<h2>Отметить прошедший урок</h2><div class="card"><p class="muted" style="margin-top:0">Если урок уже прошёл, а отметки нет, запишите его здесь. «Был» списывает урок из абонемента, «Не был» считается по правилу пропусков.</p>
+  const pl_=pastList(st);
+  h+=`<h2>Прошедшие уроки без отметки</h2>`;
+  if(pl_.length){
+    h+=`<div class="card peekl"><p class="muted" style="margin:8px 0">Уроки по расписанию, которые уже прошли. «Был» списывает урок из абонемента, «Не был» считается по правилу пропусков.</p>`+pl_.slice(0,ui.pastAll?999:8).map(x=>`<div class="pr"><b>${DOW[dowOf(x.date)]}, ${fmtD(x.date)}${x.time?' · '+esc(x.time):''}</b><button class="btn" style="min-height:40px;padding:0 14px" data-act="pastMark" data-d="${x.date}" data-t="${esc(x.time)}" data-s="p">Был</button><button class="btn" style="min-height:40px;padding:0 14px" data-act="pastMark" data-d="${x.date}" data-t="${esc(x.time)}" data-s="a">Не был</button></div>`).join('')+
+      `${pl_.length>8&&!ui.pastAll?`<button class="btn wide" style="margin:8px 0" data-act="pastAll">Показать все (${pl_.length})</button>`:''}${pl_.length>1?`<button class="btn wide" style="margin:8px 0" data-act="pastAllP" data-confirm="Отметить ${pl_.length}: был">Все были (${pl_.length})</button>`:''}</div>`;
+  }else h+=`<div class="card muted">${G(st.gid)&&(G(st.gid).sched||[]).length?'Все прошедшие уроки по расписанию отмечены.':'У группы нет расписания. Отметьте урок вручную ниже.'}</div>`;
+  if(msg)h+=`<p class="note" role="status" style="color:var(--ok);font-weight:600">${esc(msg)}</p>`;
+  h+=`<h2>Отметить урок на другую дату</h2><div class="card"><p class="muted" style="margin-top:0">Например, если урок был вне расписания.</p>
     <div class="row2"><div><label class="f" for="pmd">Дата</label><input id="pmd" type="date" max="${today()}" value="${pd.date}" data-keep></div><div><label class="f" for="pmt">Время</label><input id="pmt" type="time" value="${esc(pd.time)}" data-keep></div></div>
-    <div class="seg" style="margin-top:12px;margin-bottom:0"><button class="p" data-act="pastMark" data-s="p">Был</button><button class="a" data-act="pastMark" data-s="a">Не был</button></div>
-    ${msg?`<p class="note" role="status" style="color:var(--ok);font-weight:600">${esc(msg)}</p>`:''}</div>`;}
+    <div class="seg" style="margin-top:12px;margin-bottom:0"><button class="p" data-act="pastMark" data-s="p">Был</button><button class="a" data-act="pastMark" data-s="a">Не был</button></div></div>`;}
 
   const pq=qOf(st),pc=cpOf(st);
   h+=`<h2>Абонемент</h2><div class="card">
@@ -783,16 +807,19 @@ document.addEventListener('click',e=>{
   else if(a==='day'){ui.date=addDays(ui.date,+b.dataset.n);render(false)}
   else if(a==='goToday'){ui.date=today();render(false)}
   else if(a==='peek'){const k=b.dataset.k;ui.peek.has(k)?ui.peek.delete(k):ui.peek.add(k);render(false)}
-  else if(a==='pastMark'){const st=S(v.id);const dt=document.getElementById('pmd').value,tm=document.getElementById('pmt').value;
+  else if(a==='pastMark'){const st=S(v.id);const dt=b.dataset.d||document.getElementById('pmd').value,tm=b.dataset.d?b.dataset.t||'':document.getElementById('pmt').value;
     if(!dt){ui.pmMsg='Выберите дату урока.';render(false);return}
     const gid=st.gid||'';const l=ensureLesson({gid,date:dt,time:tm});const m=l.marks[st.id]||(l.marks[st.id]={});m.s=b.dataset.s;
     ui.pmMsg=`Записано: ${fmtD(dt)}${tm?' '+tm:''}, ${b.dataset.s==='p'?'был':'не был'}.`;ui.pmFor=st.id;['pmd','pmt'].forEach(i=>{const el=document.getElementById(i);if(el)el.removeAttribute('data-keep')});commit()}
+  else if(a==='indToggle'){const g=G(v.id);if(g){g.ind=!isInd(g);commit()}}
+  else if(a==='pastAll'){ui.pastAll=true;render(false)}
+  else if(a==='pastAllP'){const st=S(v.id);const ls=pastList(st);ls.forEach(x=>{const l=ensureLesson({gid:st.gid||'',date:x.date,time:x.time});const m=l.marks[st.id]||(l.marks[st.id]={});m.s='p'});ui.pmMsg=`Отмечено уроков: ${ls.length}, все были.`;ui.pmFor=st.id;commit()}
   else if(a==='unmark'){const l=db.lessons.find(x=>x.id===b.dataset.lid);if(l&&l.marks){delete l.marks[v.id];if(!Object.values(l.marks).some(m=>m.s||m.c))db.lessons=db.lessons.filter(x=>x!==l)}commit()}
   else if(a==='toggleExtra'){ui.showExtra=!ui.showExtra;render(false)}
   else if(a==='theme'){try{localStorage.setItem(TKEY,b.dataset.v)}catch(e){}applyTheme(b.dataset.v);render(false)}
   else if(a==='lesson')go({t:'lesson',gid:b.dataset.g,date:b.dataset.d,time:b.dataset.tm},b);
   else if(a==='group'){ui.allLessons=false;go({t:'group',id:b.dataset.id},b)}
-  else if(a==='student')go({t:'student',id:b.dataset.id},b);
+  else if(a==='student'){ui.pastAll=false;go({t:'student',id:b.dataset.id},b)}
   else if(a==='backup')backupFile();
   else if(a==='hideInstall'){try{localStorage.setItem(HKEY,'1')}catch(e){}render(false)}
   else if(a==='payY'){ui.payY=(ui.payY||new Date().getFullYear())+(+b.dataset.n);ui.payM=ui.payY===new Date().getFullYear()?new Date().getMonth():11;render(false);const c=app.querySelector('.chart');if(c)c.querySelectorAll('i').forEach(i=>{i.style.animation='none';i.offsetHeight;i.style.animation=''})}
