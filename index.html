@@ -40,6 +40,16 @@ h2{font-size:17px;margin:22px 0 8px}
 .item .grow{flex:1}
 .item .t{font-weight:650;overflow-wrap:anywhere}
 .item .s{color:var(--mute);font-size:14px}
+.lw{position:relative;margin-bottom:8px}
+.lw>.item{margin-bottom:0;padding-right:66px}
+.peek{position:absolute;right:8px;top:50%;margin-top:-24px;width:48px;height:48px;border-radius:999px;border:0;background:color-mix(in oklch,var(--card),var(--ink) 7%);color:var(--ink);display:grid;place-items:center;cursor:pointer;font:inherit}
+.peek svg{transition:transform .2s ease}
+.peek[aria-expanded=true] svg{transform:rotate(90deg)}
+.peekl{margin:6px 0 4px;padding-block:4px}
+.peekl .pr{display:flex;align-items:center;gap:8px;padding-block:10px;border-bottom:1px solid var(--line)}
+.peekl .pr:last-child{border-bottom:0}
+.peekl .pr b{flex:1;font-weight:600;overflow-wrap:anywhere}
+.hist .del{grid-column:3;grid-row:1;min-height:32px;padding:0 8px}
 .time{flex:none;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;min-width:58px}
 .chev{flex:none;display:flex;color:var(--mute)}
 .chip{display:inline-block;white-space:nowrap;font-size:13px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--bg);color:var(--mute)}
@@ -404,7 +414,7 @@ function careCards(){
 }
 
 /* ---------- навигация ---------- */
-const ui={tab:'today',date:today(),stack:[],view:{t:'today'},showExtra:false};
+const ui={tab:'today',date:today(),stack:[],view:{t:'today'},showExtra:false,peek:new Set()};
 const TABS=['today','groups','pay','more'];
 const calm=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
 let anim=false;
@@ -502,7 +512,14 @@ function vToday(){
     const sts=inGroup(it.g.id);
     const marked=it.l?Object.values(it.l.marks||{}).filter(m=>m.s).length:0;
     const chip=marked?`<span class="chip ${marked>=sts.length?'ok':'acc'}">Отмечено ${marked} из ${sts.length}</span>`:`<span class="chip">Не отмечено</span>`;
-    h+=`<button class="item" data-act="lesson" data-g="${it.g.id}" data-d="${d}" data-tm="${esc(it.time)}"><span class="time">${esc(it.time)||'—'}</span><span class="grow"><span class="t">${esc(it.g.name)}</span><br>${chip}</span><span class="chev">${IC.r}</span></button>`;
+    const pk=it.g.id+'|'+d+'|'+it.time,open=ui.peek.has(pk),pid='pk'+it.g.id+(it.time||'').replace(':','');
+    h+=`<div class="lw"><button class="item" data-act="lesson" data-g="${it.g.id}" data-d="${d}" data-tm="${esc(it.time)}"><span class="time">${esc(it.time)||'—'}</span><span class="grow"><span class="t">${esc(it.g.name)}</span><br>${chip}</span></button><button class="peek" data-act="peek" data-k="${esc(pk)}" aria-expanded="${open}" aria-controls="${pid}" aria-label="${open?'Скрыть':'Показать'} учеников: ${esc(it.g.name)}${it.time?', '+esc(it.time):''}">${IC.r}</button></div>`;
+    if(open){
+      const ids=new Set(sts.map(s=>s.id));if(it.l)Object.keys(it.l.marks||{}).forEach(id=>{if(S(id)&&it.l.marks[id].s)ids.add(id)});
+      const list=[...ids].map(S).sort(byName);
+      h+=`<div class="card peekl" id="${pid}">`+(list.length?list.map(st=>{const m=it.l&&it.l.marks[st.id];const mk=m&&m.s==='p'?'<span class="chip ok">Был</span>':m&&m.s==='a'?'<span class="chip bad">Не был</span>':'';
+        return `<div class="pr"><b>${esc(st.name)}</b>${mk||badge(stat(st.id))}</div>`}).join(''):'<span class="muted">В группе пока нет учеников.</span>')+'</div>';
+    }
   });
   if(ui.showExtra){
     h+=`<form class="card" data-form="extraLesson"><b>Урок вне расписания</b>
@@ -584,6 +601,14 @@ function vGroup(v){
 }
 
 /* ---------- Ученик ---------- */
+/* Подсказка для ручной отметки: последний урок по расписанию (до сегодня включительно) без отметки */
+function schedTime(gid,date){const g=G(gid);const x=g&&(g.sched||[]).find(z=>z.d===dowOf(date));return x?x.t||'':''}
+function pastDefault(st){
+  const g=G(st.gid);const t0=today();
+  if(g&&(g.sched||[]).length)for(let i=0;i<60;i++){const d=addDays(t0,-i);const x=(g.sched||[]).find(z=>z.d===dowOf(d));if(!x)continue;
+    const l=db.lessons.find(l=>l.gid===g.id&&l.date===d&&l.time===(x.t||''));if(!(l&&l.marks[st.id]&&l.marks[st.id].s))return {date:d,time:x.t||''}}
+  return {date:t0,time:schedTime(st.gid,t0)};
+}
 function vStudent(v){
   const st=S(v.id);if(!st)return hdr('Ученик удалён','',true);
   const s=stat(st.id);const g=G(st.gid);
@@ -604,6 +629,12 @@ function vStudent(v){
   }
   h+=`<div class="row2" style="margin-top:12px"><button class="btn" data-act="extra" data-n="1" ${s.hasPay?'':'disabled'}>Добавить доп. урок</button><button class="btn" data-act="extra" data-n="-1" ${s.pays.some(p=>p.extra>0)?'':'disabled'}>Убрать доп. урок</button></div>
     <p class="muted">Доп. урок добавляется к текущему абонементу, например если урок пропустил учитель.</p></div>`;
+
+  {const pd=pastDefault(st);const msg=ui.pmFor===st.id?ui.pmMsg:'';ui.pmMsg='';
+  h+=`<h2>Отметить прошедший урок</h2><div class="card"><p class="muted" style="margin-top:0">Если урок уже прошёл, а отметки нет, запишите его здесь. «Был» списывает урок из абонемента, «Не был» считается по правилу пропусков.</p>
+    <div class="row2"><div><label class="f" for="pmd">Дата</label><input id="pmd" type="date" max="${today()}" value="${pd.date}" data-keep></div><div><label class="f" for="pmt">Время</label><input id="pmt" type="time" value="${esc(pd.time)}" data-keep></div></div>
+    <div class="seg" style="margin-top:12px;margin-bottom:0"><button class="p" data-act="pastMark" data-s="p">Был</button><button class="a" data-act="pastMark" data-s="a">Не был</button></div>
+    ${msg?`<p class="note" role="status" style="color:var(--ok);font-weight:600">${esc(msg)}</p>`:''}</div>`;}
 
   const pq=qOf(st),pc=cpOf(st);
   h+=`<h2>Абонемент</h2><div class="card">
@@ -628,7 +659,7 @@ function vStudent(v){
   if(!ls.length)h+='<span class="muted">Отметок пока нет.</span>';
   ls.forEach(l=>{const m=l.marks[st.id];const k=s.kind[l.id];const gg=G(l.gid);
     const chip=m.s==='p'?'<span class="chip ok">Был</span>':k==='c'?'<span class="chip warn">Не был · отработка</span>':m.s==='a'?'<span class="chip bad">Не был</span>':'';
-    h+=`<div class="hist"><span class="d">${fmtD(l.date)}</span><span>${chip} <span class="muted">${gg&&gg.id!==st.gid?esc(gg.name)+' ':''}${esc(l.time)}</span></span>${m.c?`<span class="c">${esc(m.c)}</span>`:''}</div>`});
+    h+=`<div class="hist" style="grid-template-columns:auto 1fr auto"><span class="d">${fmtD(l.date)}</span><span>${chip} <span class="muted">${gg&&gg.id!==st.gid?esc(gg.name)+' ':''}${esc(l.time)}</span></span><button class="btn danger del" data-act="unmark" data-lid="${l.id}" data-confirm="Удалить?" aria-label="Удалить отметку от ${fmtD(l.date)}">${IC.x}</button>${m.c?`<span class="c">${esc(m.c)}</span>`:''}</div>`});
   h+='</div>';
 
   h+=`<h2>Данные ученика</h2><div class="card"><label class="f" for="sn">ФИО</label><input id="sn" data-in="sname" value="${esc(st.name)}">
@@ -721,8 +752,12 @@ function render(mode,toY){
   const map={today:vToday,groups:vGroups,group:vGroup,student:vStudent,lesson:vLesson,pay:vPay,more:vMore};
   const y=window.scrollY;
   const top=!!mode;
+  /* Недописанный текст в полях (ФИО, название, сумма) не пропадает при перерисовке того же экрана */
+  const drafts=[];
+  if(!mode)app.querySelectorAll('[data-form] input[name],[data-form] select[name],[data-keep]').forEach(i=>{if(i.value!==i.defaultValue||i.tagName==='SELECT')drafts.push([i.closest('[data-form]')?i.closest('[data-form]').dataset.form:'',i.name||i.id,i.value,i===document.activeElement])});
   const cls=mode==='open'?(ui.stack.length&&ui.stack[ui.stack.length-1].r&&!calm()?' still':''):mode==='back'?' fade':typeof mode==='string'?' '+mode:mode?'':' still';
   app.innerHTML=`<div class="view${cls}">`+(map[v.t]||vToday)(v)+'</div>';
+  drafts.forEach(([f,n,val,foc])=>{const i=f?app.querySelector(`[data-form="${f}"] [name="${n}"]`):document.getElementById(n);if(i){i.value=val;if(foc)i.focus({preventScroll:true})}});
   const tbs=[...document.querySelectorAll('#tabs [data-tab]')];tbs.forEach(b=>b.classList.toggle('on',b.dataset.tab===ui.tab));document.querySelector('#tabs .pill').style.transform=`translateX(${tbs.findIndex(b=>b.dataset.tab===ui.tab)*100}%)`;
   const need=db.students.filter(s=>stat(s.id).need).length;
   const pb=document.querySelector('#tabs [data-tab=pay]');const old=pb.querySelector('.cnt');if(old)old.remove();
@@ -747,6 +782,12 @@ document.addEventListener('click',e=>{
   else if(a==='tab')tab(b.dataset.t);
   else if(a==='day'){ui.date=addDays(ui.date,+b.dataset.n);render(false)}
   else if(a==='goToday'){ui.date=today();render(false)}
+  else if(a==='peek'){const k=b.dataset.k;ui.peek.has(k)?ui.peek.delete(k):ui.peek.add(k);render(false)}
+  else if(a==='pastMark'){const st=S(v.id);const dt=document.getElementById('pmd').value,tm=document.getElementById('pmt').value;
+    if(!dt){ui.pmMsg='Выберите дату урока.';render(false);return}
+    const gid=st.gid||'';const l=ensureLesson({gid,date:dt,time:tm});const m=l.marks[st.id]||(l.marks[st.id]={});m.s=b.dataset.s;
+    ui.pmMsg=`Записано: ${fmtD(dt)}${tm?' '+tm:''}, ${b.dataset.s==='p'?'был':'не был'}.`;ui.pmFor=st.id;['pmd','pmt'].forEach(i=>{const el=document.getElementById(i);if(el)el.removeAttribute('data-keep')});commit()}
+  else if(a==='unmark'){const l=db.lessons.find(x=>x.id===b.dataset.lid);if(l&&l.marks){delete l.marks[v.id];if(!Object.values(l.marks).some(m=>m.s||m.c))db.lessons=db.lessons.filter(x=>x!==l)}commit()}
   else if(a==='toggleExtra'){ui.showExtra=!ui.showExtra;render(false)}
   else if(a==='theme'){try{localStorage.setItem(TKEY,b.dataset.v)}catch(e){}applyTheme(b.dataset.v);render(false)}
   else if(a==='lesson')go({t:'lesson',gid:b.dataset.g,date:b.dataset.d,time:b.dataset.tm},b);
@@ -780,7 +821,7 @@ document.addEventListener('click',e=>{
     catch(err){msg.textContent='Не получилось прочитать копию. Проверьте, что вставлен весь текст.';msg.style.color='var(--bad)'}}
 });
 document.addEventListener('submit',e=>{
-  e.preventDefault();const f=e.target,k=f.dataset.form,fd=new FormData(f),v=ui.view;
+  e.preventDefault();const f=e.target,k=f.dataset.form,fd=new FormData(f),v=ui.view;f.reset();
   if(k==='addGroup'){const n=String(fd.get('n')).trim();if(n){db.groups.push({id:uid(),name:n,sched:[]});commit()}}
   else if(k==='addStudent'){const n=String(fd.get('n')).trim();if(n){db.students.push({id:uid(),name:n,gid:v.id,pays:[]});save();render(false);const i=app.querySelector('[data-form=addStudent] input');if(i)i.focus()}}
   else if(k==='pay'){const st=S(v.id);st.pays=st.pays||[];st.pays.push({id:uid(),date:String(fd.get('d')),amount:Number(fd.get('a'))||0,extra:0,q:qOf(st),cp:cpOf(st)});commit()}
@@ -796,6 +837,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target,k=t.dataset&&t.dataset.in,v=ui.view;
   if(t.id==='dayPick'&&t.value){ui.date=t.value;render(false);return}
+  if(t.id==='pmd'&&t.value){const st=S(v.id);const tm=document.getElementById('pmt');if(st&&tm){const x=schedTime(st.gid,t.value);if(x)tm.value=x}return}
   if(t.id==='rf'&&t.files&&t.files[0]){const r=new FileReader();r.onload=()=>{document.getElementById('rs').value=String(r.result)};r.readAsText(t.files[0]);return}
   if(!k)return;
   if(k==='sgroup'){S(v.id).gid=t.value;commit()}
